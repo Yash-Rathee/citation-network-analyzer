@@ -1,0 +1,33 @@
+# Web App
+streamlit>=1.45.0
+
+# Data Processing
+pandas>=2.2.3
+numpy>=2.2.0
+python-dotenv>=1.1.0
+
+# Vector Search & Embeddings
+faiss-cpu>=1.10.0
+sentence-transformers>=3.4.1
+
+# NLP & LLM
+transformers>=4.52.0
+huggingface-hub>=0.30.0
+
+# Graph Analysis
+networkx>=3.4
+plotly>=6.0.0
+
+# Agent Orchestration
+crewai>=0.130.0
+langchain>=0.3.25
+langgraph>=0.4.8
+
+# Machine Learning
+scikit-learn>=1.6.1
+scipy>=1.15.0
+
+# Utilities
+requests>=2.32.3
+tqdm>=4.67.1
+PyYAML>=6.0.2

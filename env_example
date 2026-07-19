@@ -1,0 +1,97 @@
+# ============================================================================
+# CITATION NETWORK ANALYZER - ENVIRONMENT CONFIGURATION
+# ============================================================================
+# Generated from .env.template
+# DO NOT COMMIT THIS FILE TO GIT
+# 
+# Setup instructions:
+#   1. Copy values from .env.template
+#   2. Edit with your specific values
+#   3. Save as .env (already in .gitignore)
+#   4. Python will auto-load on app startup
+
+# ============================================================================
+# HuggingFace API (Optional)
+# ============================================================================
+
+# Leave blank if not using LLM genealogy synthesis
+# Get token from: https://huggingface.co/settings/tokens
+HF_API_TOKEN=
+
+# LLM model for genealogy synthesis (via HF Inference API)
+LLM_MODEL=mistralai/Mistral-7B-Instruct-v0.1
+
+# ============================================================================
+# EMBEDDING MODEL
+# ============================================================================
+
+# HuggingFace sentence-transformers model (runs locally, no API needed)
+EMBEDDING_MODEL=all-MiniLM-L6-v2
+
+# ============================================================================
+# DATA PATHS
+# ============================================================================
+
+DATA_DIR=data
+PAPERS_CSV=data/papers.csv
+EDGES_CSV=data/citation_edges.csv
+FAISS_INDEX=data/faiss.index
+GRAPHML_PATH=data/citation_network.graphml
+
+# ============================================================================
+# GRAPH VISUALIZATION
+# ============================================================================
+
+GRAPH_LAYOUT=spring
+GRAPH_K=0.5
+GRAPH_ITERATIONS=50
+GRAPH_SEED=42
+
+PLOT_HEIGHT=700
+PLOT_HEIGHT_SMALL=500
+
+# ============================================================================
+# SEARCH & RETRIEVAL
+# ============================================================================
+
+TOP_K_SEARCH=10
+FAISS_NPROBE=8
+EMBEDDING_BATCH_SIZE=32
+
+# ============================================================================
+# GENEALOGY ANALYSIS
+# ============================================================================
+
+GENEALOGY_DEPTH=3
+MAX_GENEALOGY_ITEMS=5
+
+# ============================================================================
+# COMMUNITY DETECTION
+# ============================================================================
+
+COMMUNITY_ALGORITHM=greedy_modularity
+
+# ============================================================================
+# STREAMLIT SETTINGS
+# ============================================================================
+
+STREAMLIT_THEME=dark
+STREAMLIT_MAX_UPLOAD_SIZE=200
+CACHE_EXPIRE_HOURS=24
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+LOG_LEVEL=INFO
+SHOW_PROGRESS=true
+
+# ============================================================================
+# OPTIONAL SETTINGS
+# ============================================================================
+
+DEBUG=false
+SHOW_TIMINGS=false
+USE_GPU=false
+N_JOBS=1
+PAPERS_PER_CATEGORY=50
