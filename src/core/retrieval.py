@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 from sentence_transformers import SentenceTransformer
 
+from core.utils import read_papers_csv
+
 
 class PaperRetriever:
     """
@@ -39,7 +41,7 @@ class PaperRetriever:
         self.embedding_model = embedding_model or SentenceTransformer(model_name)
         
         # Load papers
-        self.papers_df = pd.read_csv(papers_csv, dtype={'arxiv_id': str})
+        self.papers_df = read_papers_csv(papers_csv)
         self.paper_ids = self.papers_df['paper_id'].values if len(self.papers_df) > 0 else np.array([])
         
         # Load or create FAISS index

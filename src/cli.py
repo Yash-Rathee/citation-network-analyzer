@@ -29,6 +29,7 @@ from core.analytics import (
     detect_hybrid_communities,
 )
 from core.schemas import CrawlConfig
+from core.utils import read_papers_csv
 from data.crawler import SnowballCrawler
 from eval.benchmark import format_ablation_markdown, run_evaluation_suite
 
@@ -47,6 +48,7 @@ def cmd_crawl(args: argparse.Namespace) -> int:
     papers_df, edges_df, specter = crawler.crawl()
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    papers_df["arxiv_id"] = papers_df["arxiv_id"].astype(str)
     papers_df.to_csv(out_dir / "papers.csv", index=False)
     edges_df.to_csv(out_dir / "citation_edges.csv", index=False)
     if specter is not None:
@@ -59,7 +61,7 @@ def cmd_crawl(args: argparse.Namespace) -> int:
 
 def cmd_analyze(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
-    papers_df = pd.read_csv(data_dir / "papers.csv")
+    papers_df = read_papers_csv(data_dir / "papers.csv")
     edges_df = pd.read_csv(data_dir / "citation_edges.csv")
 
     from core.graph import CitationGraph
@@ -98,7 +100,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 def cmd_eval(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
-    papers_df = pd.read_csv(data_dir / "papers.csv")
+    papers_df = read_papers_csv(data_dir / "papers.csv")
     from core.graph import CitationGraph
 
     cg = CitationGraph(
@@ -133,7 +135,7 @@ def cmd_eval_embeddings(args: argparse.Namespace) -> int:
     from eval.embedding_benchmark import load_model_registry, run_embedding_benchmark
 
     data_dir = Path(args.data_dir)
-    papers_df = pd.read_csv(data_dir / "papers.csv", dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(data_dir / "papers.csv")
     from core.graph import CitationGraph
 
     cg = CitationGraph(
@@ -192,7 +194,7 @@ def cmd_ablation(args: argparse.Namespace) -> int:
     from eval.benchmark import run_modality_ablation
 
     data_dir = Path(args.data_dir)
-    papers_df = pd.read_csv(data_dir / "papers.csv", dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(data_dir / "papers.csv")
     cg = CitationGraph(
         papers_csv=str(data_dir / "papers.csv"),
         edges_csv=str(data_dir / "citation_edges.csv"),
@@ -218,7 +220,7 @@ def cmd_temporal(args: argparse.Namespace) -> int:
     from core.graph import CitationGraph
 
     data_dir = Path(args.data_dir)
-    papers_df = pd.read_csv(data_dir / "papers.csv", dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(data_dir / "papers.csv")
     cg = CitationGraph(
         papers_csv=str(data_dir / "papers.csv"),
         edges_csv=str(data_dir / "citation_edges.csv"),

@@ -22,6 +22,7 @@ from core.analytics import (
 )
 from core.graphsage import evaluate_graphsage_link_prediction
 from core.schemas import EvalMetrics
+from core.utils import read_papers_csv
 
 
 def evaluate_retrieval_recall(
@@ -124,7 +125,7 @@ def sample_edges_for_annotation(
     seed: int = 42,
 ) -> Path:
     """Sample n citation edges for manual precision annotation (leaves `correct` blank)."""
-    papers_df = pd.read_csv(papers_csv, dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(papers_csv)
     edges_df = pd.read_csv(edges_csv)
     title_map = dict(zip(papers_df["paper_id"].astype(int), papers_df["title"].astype(str)))
 

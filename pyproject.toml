@@ -37,6 +37,7 @@ full = [
     "leidenalg>=0.10.0",
     "python-igraph>=0.11.0",
 ]
+# sentence-transformers already installs torch. This extra declares the GraphSAGE minimum.
 gnn = [
     "torch>=2.2.0",
 ]

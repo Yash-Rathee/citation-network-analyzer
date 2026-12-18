@@ -1,6 +1,6 @@
 """
 Pure-PyTorch 2-layer GraphSAGE (mean aggregator) for citation link prediction.
-Lives behind the optional `[gnn]` extra (`torch`); skips gracefully if torch is missing.
+Uses torch, which sentence-transformers already installs. The `[gnn]` extra sets a minimum version.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def evaluate_graphsage_link_prediction(
     Returns (LinkPredictionMetrics(mean across seeds), auc_std) or None if torch is unavailable.
     """
     if not TORCH_AVAILABLE:
-        logger.info("PyTorch not installed ([gnn] extra); skipping GraphSAGE link prediction.")
+        logger.info("PyTorch not installed; skipping GraphSAGE link prediction.")
         return None
 
     node_list = [int(pid) for pid in paper_ids]

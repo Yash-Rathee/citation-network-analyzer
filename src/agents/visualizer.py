@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from core.graph import CitationGraph
+from core.utils import read_papers_csv
 from viz.network_graph import NetworkGraphVisualizer
 
 
@@ -31,7 +32,7 @@ class VisualizerAgent:
             graphml_path=graphml_path
         )
         
-        self.papers_df = pd.read_csv(papers_csv)
+        self.papers_df = read_papers_csv(papers_csv)
         
         # Load metrics if available
         try:

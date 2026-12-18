@@ -235,7 +235,7 @@ class CitationCache:
             papers_records.append(
                 {
                     "paper_id": idx,
-                    "arxiv_id": r[0],
+                    "arxiv_id": str(r[0]),
                     "s2_paper_id": r[1],
                     "openalex_id": r[2],
                     "title": r[3],
@@ -252,6 +252,8 @@ class CitationCache:
                 has_all_specter = False
 
         papers_df = pd.DataFrame(papers_records)
+        if not papers_df.empty:
+            papers_df["arxiv_id"] = papers_df["arxiv_id"].astype(str)
         arxiv_to_pid = {rec["arxiv_id"]: rec["paper_id"] for rec in papers_records}
 
         edge_rows = self.conn.execute(

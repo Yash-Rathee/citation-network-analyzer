@@ -13,6 +13,7 @@ env/
 .env
 
 # Generated data & visualizations (produced by notebooks)
+results/
 data/*.csv
 data/*.json
 data/*.index

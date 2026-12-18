@@ -11,9 +11,12 @@ This directory (`data/prebuilt/`) contains a **hand-curated 16-paper, 24-edge de
 
 All 16 rows in `papers.csv` were checked by `title` against `https://export.arxiv.org/api/query` on 2026-12-18:
 
+The earlier log was produced by float parsing. It reported a spurious trailing zero for row 1 and
+omitted a real trailing zero for row 16. The CSV already contained `2404.16130` for row 16.
+
 | `paper_id` | Title | Previous `arxiv_id` | Verified `arxiv_id` | Status |
 |---:|---|---|---|---|
-| 1 | Neural Machine Translation by Jointly Learning to Align and Translate | `1409.0473` | `1409.0473` | Verified |
+| 1 | Neural Machine Translation by Jointly Learning to Align and Translate | `1409.04730` | `1409.0473` | **Fixed** (float parsing) |
 | 2 | Attention Is All You Need | `1706.03762` | `1706.03762` | Verified |
 | 3 | BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding | `1810.04805` | `1810.04805` | Verified |
 | 4 | RoBERTa: A Robustly Optimized BERT Pretraining Approach | `1907.11692` | `1907.11692` | Verified |
@@ -28,6 +31,6 @@ All 16 rows in `papers.csv` were checked by `title` against `https://export.arxi
 | 13 | Active Retrieval Augmented Generation | `2305.14283` | `2305.06983` | **Fixed** (was *Query Rewriting for RAG*) |
 | 14 | Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection | `2310.11511` | `2310.11511` | Verified |
 | 15 | Corrective Retrieval Augmented Generation | `2401.15884` | `2401.15884` | Verified |
-| 16 | From Local to Global: A Graph RAG Approach to Query-Focused Summarization | `2404.1613` | `2404.16130` | **Fixed** (trailing zero restored) |
+| 16 | From Local to Global: A Graph RAG Approach to Query-Focused Summarization | `2404.16130` | `2404.16130` | Verified |
 
 Dependent files (`paper_metrics.csv`, `citation_network.graphml`, `graph_summary.json`) were regenerated via `citegraph analyze --data-dir data/prebuilt`.

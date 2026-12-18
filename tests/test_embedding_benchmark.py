@@ -2,11 +2,11 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from core.graph import CitationGraph
 from core.retrieval import PaperRetriever
+from core.utils import read_papers_csv
 from eval.embedding_benchmark import (
     build_proxy_queries,
     load_labeled_queries,
@@ -44,7 +44,7 @@ def test_registry_and_labeled_template_exclusion(tmp_path):
     assert "sentence-transformers/all-mpnet-base-v2" in names
 
     # Example rows in data/eval/labeled_queries.json must be excluded
-    papers_df = pd.read_csv(PREBUILT / "papers.csv", dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(PREBUILT / "papers.csv")
     assert load_labeled_queries("data/eval/labeled_queries.json", papers_df=papers_df) == []
 
     # Non-example rows are loaded properly
@@ -99,7 +99,7 @@ def test_selection_rule_refuses_small_corpus_and_selects_on_large():
 
 
 def test_run_embedding_benchmark_mocked(tmp_path):
-    papers_df = pd.read_csv(PREBUILT / "papers.csv", dtype={"arxiv_id": str})
+    papers_df = read_papers_csv(PREBUILT / "papers.csv")
     cg = CitationGraph(
         papers_csv=str(PREBUILT / "papers.csv"),
         edges_csv=str(PREBUILT / "citation_edges.csv"),

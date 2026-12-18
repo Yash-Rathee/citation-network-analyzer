@@ -6,6 +6,7 @@ import pandas as pd
 
 from core.graph import CitationGraph
 from core.models import GenealogySynthesizer
+from core.utils import read_papers_csv
 
 
 class GenealogySynthesizerAgent:
@@ -34,7 +35,7 @@ class GenealogySynthesizerAgent:
             graphml_path=graphml_path
         )
         self.synthesizer = GenealogySynthesizer(api_token=hf_token)
-        self.papers_df = pd.read_csv(papers_csv)
+        self.papers_df = read_papers_csv(papers_csv)
         self.edges_df = pd.read_csv(edges_csv) if os.path.exists(edges_csv) else pd.DataFrame()
         self.citations_df = pd.read_csv(citations_csv) if os.path.exists(citations_csv) else pd.DataFrame()
 

@@ -4,6 +4,8 @@ from typing import Dict, List
 import networkx as nx
 import pandas as pd
 
+from core.utils import read_papers_csv
+
 
 class CitationGraph:
     """
@@ -21,7 +23,7 @@ class CitationGraph:
             edges_csv: Path to citation edges CSV
             graphml_path: Path to saved GraphML file
         """
-        self.papers_df = pd.read_csv(papers_csv)
+        self.papers_df = read_papers_csv(papers_csv)
         self.edges_df = pd.read_csv(edges_csv)
         self.graphml_path = graphml_path
         

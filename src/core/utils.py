@@ -5,9 +5,14 @@ from typing import Dict, List
 import pandas as pd
 
 
+def read_papers_csv(path) -> pd.DataFrame:
+    """Read paper identifiers as text, preserving significant trailing zeros."""
+    return pd.read_csv(path, dtype={"arxiv_id": str})
+
+
 def load_papers(csv_path: str = 'data/papers.csv') -> pd.DataFrame:
     """Load papers from CSV."""
-    df = pd.read_csv(csv_path)
+    df = read_papers_csv(csv_path)
     df['published'] = pd.to_datetime(df['published'])
     return df
 

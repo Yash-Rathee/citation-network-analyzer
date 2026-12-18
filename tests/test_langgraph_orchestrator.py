@@ -6,6 +6,7 @@ from agents.graph_builder import GraphBuilderAgent
 from agents.orchestrator import CitationWorkflowOrchestrator
 from agents.planner import PlannerAgent
 from agents.visualizer import VisualizerAgent
+from core.utils import read_papers_csv
 
 
 class StubSearcher:
@@ -23,9 +24,7 @@ class StubSearcher:
 
 
 def _make_orchestrator(sample_corpus):
-    import pandas as pd
-
-    papers = pd.read_csv(sample_corpus["papers_csv"]).to_dict("records")
+    papers = read_papers_csv(sample_corpus["papers_csv"]).to_dict("records")
     return CitationWorkflowOrchestrator(
         planner=PlannerAgent(),
         searcher=StubSearcher(papers),
