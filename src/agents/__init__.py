@@ -4,6 +4,7 @@ from .citation_extractor import CitationExtractorAgent
 from .graph_builder import GraphBuilderAgent
 from .genealogy_analyzer import GenealogySynthesizerAgent
 from .visualizer import VisualizerAgent
+from .orchestrator import CitationWorkflowOrchestrator
 
 __all__ = [
     'PlannerAgent',
@@ -12,4 +13,5 @@ __all__ = [
     'GraphBuilderAgent',
     'GenealogySynthesizerAgent',
     'VisualizerAgent',
+    'CitationWorkflowOrchestrator',
 ]

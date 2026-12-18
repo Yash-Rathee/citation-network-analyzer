@@ -147,9 +147,11 @@ class NetworkGraphVisualizer:
                 colorscale=self.colors['colorscale'],
                 colorbar=dict(
                     thickness=15,
-                    title=node_color_metric.replace('_', '<br>'),
+                    title=dict(
+                        text=node_color_metric.replace('_', '<br>'),
+                        side='right',
+                    ),
                     xanchor='left',
-                    titleside='right'
                 ),
                 line=dict(width=2, color=self.colors['node_border'])
             )
@@ -159,8 +161,10 @@ class NetworkGraphVisualizer:
         fig = go.Figure(
             data=[edge_trace, node_trace],
             layout=go.Layout(
-                title=f'<b>Citation Network Graph</b><br><sub>Node size: {node_size_metric} | Color: {node_color_metric}</sub>',
-                titlefont=dict(size=16),
+                title=dict(
+                    text=f'<b>Citation Network Graph</b><br><sub>Node size: {node_size_metric} | Color: {node_color_metric}</sub>',
+                    font=dict(size=16),
+                ),
                 showlegend=False,
                 hovermode='closest',
                 margin=dict(b=20, l=5, r=5, t=40),

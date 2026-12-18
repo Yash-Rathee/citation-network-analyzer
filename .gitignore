@@ -1,0 +1,35 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments & secrets
+.venv/
+venv/
+env/
+.env
+
+# Generated data & visualizations (produced by notebooks)
+data/*.csv
+data/*.json
+data/*.index
+data/*.npy
+data/*.graphml
+viz/*.html
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.coverage
+htmlcov/
+
+# OS
+.DS_Store
+Thumbs.db

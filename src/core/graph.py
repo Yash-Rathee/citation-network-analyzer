@@ -31,7 +31,15 @@ class CitationGraph:
     def _load_or_create_graph(self):
         """Load existing graph or create new one."""
         if os.path.exists(self.graphml_path):
-            self.G = nx.read_graphml(self.graphml_path)
+            loaded = nx.read_graphml(self.graphml_path)
+            # GraphML stores node IDs as strings; normalize back to int when numeric
+            relabel_map = {}
+            for node in loaded.nodes():
+                try:
+                    relabel_map[node] = int(node)
+                except (TypeError, ValueError):
+                    relabel_map[node] = node
+            self.G = nx.relabel_nodes(loaded, relabel_map)
         else:
             self._build_graph()
             nx.write_graphml(self.G, self.graphml_path)
@@ -44,16 +52,19 @@ class CitationGraph:
         for idx, row in self.papers_df.iterrows():
             self.G.add_node(
                 int(row['paper_id']),
-                title=row['title'],
-                arxiv_id=row['arxiv_id'],
-                published=row['published'],
-                authors=row['authors'],
-                categories=row['categories']
+                title=str(row['title']),
+                arxiv_id=str(row['arxiv_id']),
+                published=str(row['published']),
+                authors=str(row['authors']),
+                categories=str(row['categories'])
             )
         
         # Add edges (source -> target means source cites target)
         for idx, row in self.edges_df.iterrows():
-            self.G.add_edge(int(row['source']), int(row['target']))
+            edge_attrs = {}
+            if 'citation_sentence' in self.edges_df.columns and pd.notna(row.get('citation_sentence')):
+                edge_attrs['citation_sentence'] = str(row['citation_sentence'])
+            self.G.add_edge(int(row['source']), int(row['target']), **edge_attrs)
     
     def get_graph_stats(self) -> Dict:
         """Get basic graph statistics."""
@@ -120,13 +131,14 @@ class CitationGraph:
         
         return results
     
-    def trace_genealogy(self, paper_id: int, depth: int = 3) -> Dict:
+    def trace_genealogy(self, paper_id: int, depth: int = 3, max_items: int = 10) -> Dict:
         """
         Trace paper genealogy (ancestors and descendants).
         
         Args:
             paper_id: Paper ID to trace
-            depth: How many levels to trace
+            depth: How many citation hops to trace
+            max_items: Maximum number of ancestors/descendants to return (None for all)
         
         Returns:
             Dictionary with ancestors and descendants
@@ -138,21 +150,25 @@ class CitationGraph:
         
         # Get ancestors (papers this cites)
         ancestors = []
-        for n in nx.dfs_preorder_nodes(self.G, source=paper_id, depth_limit=depth):
+        for n in nx.bfs_tree(self.G, source=paper_id, depth_limit=depth):
             if n != paper_id:
-                ancestors.append(n)
+                ancestors.append(int(n))
         
         # Get descendants (papers that cite this) - reverse direction
         descendants = []
         reverse_G = self.G.reverse()
-        for n in nx.dfs_preorder_nodes(reverse_G, source=paper_id, depth_limit=depth):
+        for n in nx.bfs_tree(reverse_G, source=paper_id, depth_limit=depth):
             if n != paper_id:
-                descendants.append(n)
+                descendants.append(int(n))
         
+        if max_items is not None:
+            ancestors = ancestors[:max_items]
+            descendants = descendants[:max_items]
+
         return {
             'paper_id': paper_id,
-            'ancestors': ancestors[:depth],
-            'descendants': descendants[:depth],
+            'ancestors': ancestors,
+            'descendants': descendants,
         }
     
     def get_communities(self, resolution: float = 1.0) -> Dict[int, int]:

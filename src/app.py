@@ -6,6 +6,7 @@ from agents.citation_extractor import CitationExtractorAgent
 from agents.graph_builder import GraphBuilderAgent
 from agents.genealogy_analyzer import GenealogySynthesizerAgent
 from agents.visualizer import VisualizerAgent
+from agents.orchestrator import CitationWorkflowOrchestrator
 from core.utils import clean_title, clean_authors, format_date
 from viz.styles import get_color_scheme, get_custom_css
 
@@ -22,19 +23,79 @@ st.set_page_config(
 colors = get_color_scheme('dark')
 st.markdown(get_custom_css('dark'), unsafe_allow_html=True)
 
-# Initialize agents
+# Initialize agents and LangGraph orchestrator
 @st.cache_resource
 def init_agents():
+    planner = PlannerAgent()
+    searcher = SearcherAgent()
+    citation_extractor = CitationExtractorAgent()
+    graph_builder = GraphBuilderAgent()
+    genealogy_analyzer = GenealogySynthesizerAgent()
+    visualizer = VisualizerAgent()
+    orchestrator = CitationWorkflowOrchestrator(
+        planner=planner,
+        searcher=searcher,
+        citation_extractor=citation_extractor,
+        graph_builder=graph_builder,
+        genealogy_analyzer=genealogy_analyzer,
+        visualizer=visualizer,
+    )
     return {
-        'planner': PlannerAgent(),
-        'searcher': SearcherAgent(),
-        'citation_extractor': CitationExtractorAgent(),
-        'graph_builder': GraphBuilderAgent(),
-        'genealogy_analyzer': GenealogySynthesizerAgent(),
-        'visualizer': VisualizerAgent(),
+        'planner': planner,
+        'searcher': searcher,
+        'citation_extractor': citation_extractor,
+        'graph_builder': graph_builder,
+        'genealogy_analyzer': genealogy_analyzer,
+        'visualizer': visualizer,
+        'orchestrator': orchestrator,
     }
 
 agents = init_agents()
+
+def _render_genealogy_result(gen_result: dict):
+    """Render grounded genealogy output and AURA-style verification details."""
+    st.markdown(f"### {gen_result['paper']['title']}")
+    st.caption(f"By {gen_result['paper']['authors']}")
+
+    st.markdown("#### 📖 Grounded Genealogy Narrative")
+    st.info(gen_result['narrative'])
+
+    verification = gen_result.get('verification')
+    if verification:
+        score = verification.get('grounding_score', 0.0)
+        is_verified = verification.get('verified', False)
+        badge = "✅ Verified" if is_verified else "⚠️ Partially Verified"
+        st.caption(
+            f"{badge} • Grounding Score: {score:.0%} "
+            f"({len(verification.get('supported_claims', []))}/{verification.get('total_claims', 0)} claims supported, "
+            f"method: {verification.get('method', 'deterministic')})"
+        )
+        with st.expander("View AURA Claim Verification Details"):
+            for item in verification.get('supported_claims', []):
+                refs = ", ".join(item.get('evidence_refs', []))
+                st.markdown(f"- ✅ **Supported** ({item.get('overlap', 0):.0%} overlap): {item['claim']}")
+                if refs:
+                    st.caption(f"  Evidence: {refs}")
+            for item in verification.get('unsupported_claims', []):
+                st.markdown(f"- ❌ **Filtered/Unsupported** ({item.get('reason', '')}): {item['claim']}")
+
+    if gen_result.get('ancestors'):
+        st.markdown(f"#### 👨‍👩‍👧 Cited Papers ({len(gen_result['ancestors'])})")
+        for anc in gen_result['ancestors']:
+            with st.container(border=True):
+                st.markdown(f"**{anc['title']}**")
+                st.caption(f"{anc['authors'][:60]} • {anc['published']}")
+                if anc.get('citation_sentences'):
+                    st.caption(f"Citation context: \"{anc['citation_sentences'][0]}\"")
+
+    if gen_result.get('descendants'):
+        st.markdown(f"#### 👶 Citing Papers ({len(gen_result['descendants'])})")
+        for desc in gen_result['descendants']:
+            with st.container(border=True):
+                st.markdown(f"**{desc['title']}**")
+                st.caption(f"{desc['authors'][:60]} • {desc['published']}")
+                if desc.get('citation_sentences'):
+                    st.caption(f"Citation context: \"{desc['citation_sentences'][0]}\"")
 
 # Header
 st.markdown("""
@@ -73,29 +134,37 @@ with st.sidebar:
 
 # Page: Search Papers
 if page == "🔍 Search Papers":
-    st.markdown("### Search for Papers")
+    st.markdown("### Search & Multi-Agent Workflow")
     
     col1, col2 = st.columns([3, 1])
     with col1:
         query = st.text_input(
-            "Enter search query:",
-            placeholder="e.g., transformer attention mechanism, neural networks",
+            "Enter search or analysis query:",
+            placeholder="e.g., transformer attention mechanism, trace genealogy of attention, detect communities",
             key="search_query"
         )
     with col2:
-        search_button = st.button("🔍 Search", use_container_width=True)
+        search_button = st.button("🔍 Run Workflow", use_container_width=True)
     
     if search_button and query:
-        with st.spinner("🔄 Searching papers..."):
-            # Plan workflow
-            plan = agents['planner'].plan(query)
-            
-            # Execute search
-            search_result = agents['searcher'].execute(query, k=top_k)
-            
-            if search_result['status'] == 'success':
+        with st.spinner("🔄 Running planner-driven LangGraph workflow..."):
+            workflow_state = agents['orchestrator'].run(
+                query,
+                top_k=top_k,
+                layout=layout_type,
+            )
+
+            plan = workflow_state.get('plan', {})
+            trace = workflow_state.get('execution_trace', [])
+            st.caption(
+                f"🧭 **Strategy:** `{plan.get('strategy', 'search')}` | "
+                f"**LangGraph Execution Trace:** `{' → '.join(trace)}`"
+            )
+
+            search_result = workflow_state.get('search_result', {})
+            if search_result.get('status') == 'success':
                 st.success(f"Found {search_result['num_results']} papers")
-                
+
                 # Display papers
                 for i, paper in enumerate(search_result['papers'], 1):
                     with st.container(border=True):
@@ -114,27 +183,65 @@ if page == "🔍 Search Papers":
                             st.metric("Relevance", f"{similarity:.2%}")
                             if st.button("View genealogy", key=f"gen_{i}"):
                                 st.session_state.selected_paper_id = paper['paper_id']
+                                st.session_state.nav = "🧬 Paper Genealogy"
                                 st.rerun()
-            else:
+            elif 'searcher' in trace:
                 st.warning("No papers found. Try a different query.")
+
+            citation_result = workflow_state.get('citation_result')
+            if citation_result and citation_result.get('status') == 'success':
+                st.info(
+                    f"📑 Citation Extractor: {citation_result['total_citations']} mentions "
+                    f"across {citation_result['num_papers']} papers "
+                    f"({citation_result['unique_cited_authors']} unique cited authors)"
+                )
+
+            graph_result = workflow_state.get('graph_result')
+            if graph_result and graph_result.get('status') == 'success':
+                stats = graph_result.get('graph_stats') or graph_result.get('stats') or {}
+                if stats:
+                    st.caption(
+                        f"🕸️ Graph Stats: {stats.get('num_nodes', 0)} nodes, "
+                        f"{stats.get('num_edges', 0)} edges, density {stats.get('density', 0):.4f}"
+                    )
+
+            genealogy_result = workflow_state.get('genealogy_result')
+            if genealogy_result and genealogy_result.get('status') == 'success':
+                with st.expander("🧬 Genealogy & Verification Output", expanded=True):
+                    _render_genealogy_result(genealogy_result)
+
+            visualizer_result = workflow_state.get('visualizer_result')
+            if visualizer_result and visualizer_result.get('status') == 'success':
+                with st.expander("📊 Workflow Visualization", expanded=(plan.get('strategy') in {'community', 'metrics'})):
+                    st.plotly_chart(visualizer_result['figure'], use_container_width=True)
 
 
 # Page: Paper Genealogy
 elif page == "🧬 Paper Genealogy":
     st.markdown("### Trace Paper Genealogy")
+
+    selected_id = st.session_state.get('selected_paper_id')
+    if selected_id is not None:
+        with st.spinner("Analyzing selected paper genealogy..."):
+            gen_result = agents['genealogy_analyzer'].execute(selected_id, depth=3)
+            if gen_result['status'] == 'success':
+                _render_genealogy_result(gen_result)
+            else:
+                st.error("Could not analyze genealogy for selected paper.")
+        st.markdown("---")
     
     col1, col2 = st.columns([3, 1])
     with col1:
         query = st.text_input(
             "Search for a paper:",
             placeholder="Enter paper title or keywords",
-            key="genealogy_search"
+            key="genealogy_query_input"
         )
     with col2:
-        if st.button("Search", use_container_width=True):
-            st.session_state.genealogy_search = True
+        if st.button("Search", use_container_width=True, key="genealogy_search_btn"):
+            st.session_state.genealogy_search_active = True
     
-    if query and st.session_state.get('genealogy_search'):
+    if query and st.session_state.get('genealogy_search_active'):
         with st.spinner("Searching papers..."):
             search_result = agents['searcher'].execute(query, k=5)
             
@@ -154,28 +261,7 @@ elif page == "🧬 Paper Genealogy":
                         gen_result = agents['genealogy_analyzer'].execute(paper_id, depth=3)
                         
                         if gen_result['status'] == 'success':
-                            st.markdown(f"### {gen_result['paper']['title']}")
-                            st.caption(f"By {gen_result['paper']['authors']}")
-                            
-                            # Narrative
-                            st.markdown("#### 📖 Genealogy Narrative")
-                            st.info(gen_result['narrative'])
-                            
-                            # Ancestors
-                            if gen_result['ancestors']:
-                                st.markdown(f"#### 👨‍👩‍👧 Cited Papers ({len(gen_result['ancestors'])})")
-                                for anc in gen_result['ancestors']:
-                                    with st.container(border=True):
-                                        st.markdown(f"**{anc['title']}**")
-                                        st.caption(f"{anc['authors'][:60]} • {anc['published']}")
-                            
-                            # Descendants
-                            if gen_result['descendants']:
-                                st.markdown(f"#### 👶 Citing Papers ({len(gen_result['descendants'])})")
-                                for desc in gen_result['descendants']:
-                                    with st.container(border=True):
-                                        st.markdown(f"**{desc['title']}**")
-                                        st.caption(f"{desc['authors'][:60]} • {desc['published']}")
+                            _render_genealogy_result(gen_result)
                         else:
                             st.error("Could not analyze genealogy")
 
