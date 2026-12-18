@@ -1,8 +1,8 @@
+import os
+from typing import Dict, List
+
 import networkx as nx
 import pandas as pd
-import numpy as np
-from typing import List, Dict, Tuple, Set
-import os
 
 
 class CitationGraph:
@@ -64,6 +64,14 @@ class CitationGraph:
             edge_attrs = {}
             if 'citation_sentence' in self.edges_df.columns and pd.notna(row.get('citation_sentence')):
                 edge_attrs['citation_sentence'] = str(row['citation_sentence'])
+            if 'weight' in self.edges_df.columns and pd.notna(row.get('weight')):
+                edge_attrs['weight'] = float(row['weight'])
+            else:
+                edge_attrs['weight'] = 1.0
+            if 'primary_intent' in self.edges_df.columns and pd.notna(row.get('primary_intent')):
+                edge_attrs['primary_intent'] = str(row['primary_intent'])
+            if 'is_influential' in self.edges_df.columns and pd.notna(row.get('is_influential')):
+                edge_attrs['is_influential'] = bool(row['is_influential'])
             self.G.add_edge(int(row['source']), int(row['target']), **edge_attrs)
     
     def get_graph_stats(self) -> Dict:
@@ -76,10 +84,10 @@ class CitationGraph:
         }
     
     def get_centrality_measures(self) -> pd.DataFrame:
-        """Compute all centrality measures."""
+        """Compute all centrality measures (with intent-weighted PageRank)."""
         in_degree = nx.in_degree_centrality(self.G)
         out_degree = nx.out_degree_centrality(self.G)
-        pagerank = nx.pagerank(self.G)
+        pagerank = nx.pagerank(self.G, weight='weight')
         betweenness = nx.betweenness_centrality(self.G)
         
         centrality_df = pd.DataFrame({
@@ -106,7 +114,7 @@ class CitationGraph:
             List of paper dictionaries
         """
         if metric == 'pagerank':
-            scores = nx.pagerank(self.G)
+            scores = nx.pagerank(self.G, weight='weight')
         elif metric == 'in_degree':
             scores = dict(self.G.in_degree())
         elif metric == 'betweenness':
@@ -173,7 +181,7 @@ class CitationGraph:
     
     def get_communities(self, resolution: float = 1.0) -> Dict[int, int]:
         """
-        Detect research communities using modularity optimization.
+        Detect research communities using Louvain/Leiden modularity optimization.
         
         Args:
             resolution: Resolution parameter for community detection
@@ -181,17 +189,10 @@ class CitationGraph:
         Returns:
             Dictionary mapping paper_id -> community_id
         """
-        # Convert to undirected for community detection
-        G_undirected = self.G.to_undirected()
-        
-        from networkx.algorithms import community
-        communities = list(community.greedy_modularity_communities(G_undirected))
-        
-        community_map = {}
-        for comm_id, comm in enumerate(communities):
-            for paper_id in comm:
-                community_map[int(paper_id)] = comm_id
-        
+        from core.analytics import detect_hybrid_communities
+        community_map, _, _ = detect_hybrid_communities(
+            self.G, self.papers_df, resolution=resolution
+        )
         return community_map
     
     def get_shortest_path(self, source_id: int, target_id: int) -> List[int]:

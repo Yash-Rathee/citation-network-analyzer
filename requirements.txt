@@ -1,5 +1,8 @@
-# Web App
+# Web App & API
 streamlit>=1.45.0
+fastapi>=0.115.0
+uvicorn>=0.32.0
+pydantic>=2.9.0
 
 # Data Processing
 pandas>=2.2.3
@@ -18,8 +21,9 @@ huggingface-hub>=0.30.0
 networkx>=3.4
 plotly>=6.0.0
 
-# Agent Orchestration
+# Agent Orchestration & MCP
 langgraph>=0.4.8
+mcp>=1.0.0
 
 # Machine Learning
 scikit-learn>=1.6.1

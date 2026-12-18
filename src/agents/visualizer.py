@@ -1,6 +1,8 @@
 from typing import Dict, List
+
 import pandas as pd
 import plotly.graph_objects as go
+
 from core.graph import CitationGraph
 from viz.network_graph import NetworkGraphVisualizer
 
@@ -34,7 +36,7 @@ class VisualizerAgent:
         # Load metrics if available
         try:
             self.metrics_df = pd.read_csv(metrics_csv)
-        except:
+        except Exception:
             self.metrics_df = None
         
         self.visualizer = NetworkGraphVisualizer(
@@ -164,8 +166,8 @@ class VisualizerAgent:
     def create_citation_flow_chart(self) -> Dict:
         """Create citation year gap histogram."""
         try:
-            # Load citation flows
-            citation_flows = pd.read_csv('data/citation_flows.csv')
+            import config
+            citation_flows = pd.read_csv(config.CITATION_FLOWS_CSV)
             fig = self.visualizer.create_citation_flow_chart(citation_flows)
             
             return {

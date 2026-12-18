@@ -1,9 +1,10 @@
+import os
+from typing import Dict, List
+
+import faiss
 import numpy as np
 import pandas as pd
-import faiss
 from sentence_transformers import SentenceTransformer
-from typing import List, Dict, Tuple
-import os
 
 
 class PaperRetriever:

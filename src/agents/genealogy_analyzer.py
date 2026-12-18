@@ -1,9 +1,11 @@
 import os
 import re
 from typing import Dict, List, Optional
+
+import pandas as pd
+
 from core.graph import CitationGraph
 from core.models import GenealogySynthesizer
-import pandas as pd
 
 
 class GenealogySynthesizerAgent:

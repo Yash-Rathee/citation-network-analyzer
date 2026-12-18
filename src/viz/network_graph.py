@@ -1,9 +1,10 @@
+from typing import Dict, Optional
+
 import networkx as nx
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-import pandas as pd
 import numpy as np
-from typing import Dict, List, Tuple
+import pandas as pd
+import plotly.graph_objects as go
+
 from .styles import get_color_scheme
 
 
@@ -321,3 +322,142 @@ class NetworkGraphVisualizer:
         )
         
         return fig
+
+    def create_community_heatmap(self, communities: Dict[int, int]) -> go.Figure:
+        """Create a community-to-community citation count heatmap."""
+        comm_ids = sorted(set(communities.values()))
+        idx_map = {cid: idx for idx, cid in enumerate(comm_ids)}
+        mat = np.zeros((len(comm_ids), len(comm_ids)), dtype=int)
+
+        for u, v in self.graph.edges():
+            cu = communities.get(int(u))
+            cv = communities.get(int(v))
+            if cu is not None and cv is not None:
+                mat[idx_map[cu], idx_map[cv]] += 1
+
+        labels = [f"Community {cid}" for cid in comm_ids]
+        fig = go.Figure(
+            data=go.Heatmap(
+                z=mat,
+                x=labels,
+                y=labels,
+                colorscale="Viridis",
+                hovertemplate="Citing: %{y}<br>Cited: %{x}<br>Citations: %{z}<extra></extra>",
+            )
+        )
+        fig.update_layout(
+            title="<b>Community-to-Community Citation Heatmap</b>",
+            xaxis_title="Cited Community",
+            yaxis_title="Citing Community",
+            height=500,
+            plot_bgcolor=self.colors["bg"],
+        )
+        return fig
+
+    def create_cytoscape_html(
+        self,
+        communities: Optional[Dict[int, int]] = None,
+        height: int = 580,
+    ) -> str:
+        """
+        Render an interactive Cytoscape.js graph HTML snippet where clicking a node
+        displays its full abstract, authors, year, and clickable arXiv link.
+        """
+        import json as _json
+
+        palette = ['#00D9FF', '#FF006E', '#FFB703', '#8AC926', '#A06CD5', '#FF6B6B', '#4ECDC4']
+        elements = []
+        for node in self.graph.nodes():
+            nid = int(node)
+            match = self.papers_df[self.papers_df['paper_id'] == nid]
+            if len(match) == 0:
+                continue
+            row = match.iloc[0]
+            cid = communities.get(nid, 0) if communities else 0
+            color = palette[cid % len(palette)]
+            in_deg = self.graph.in_degree(node)
+            elements.append({
+                "data": {
+                    "id": str(nid),
+                    "label": str(row['title'])[:32] + ("..." if len(str(row['title'])) > 32 else ""),
+                    "title": str(row['title']),
+                    "authors": str(row.get('authors', 'Unknown')),
+                    "published": str(row.get('published', '')),
+                    "summary": str(row.get('summary', '')),
+                    "url": str(row.get('url', '')),
+                    "community": cid,
+                    "citations": in_deg,
+                    "size": max(22, min(60, 22 + in_deg * 5)),
+                    "color": color,
+                }
+            })
+
+        for u, v, data in self.graph.edges(data=True):
+            stance = data.get("nli_label", "neutral")
+            edge_color = "#FF4D6D" if stance == "contrasting" else "#6C757D"
+            elements.append({
+                "data": {
+                    "id": f"e_{u}_{v}",
+                    "source": str(int(u)),
+                    "target": str(int(v)),
+                    "intent": str(data.get("primary_intent", "background")),
+                    "stance": stance,
+                    "color": edge_color,
+                }
+            })
+
+        elements_json = _json.dumps(elements).replace("</", "<\\/")
+        return f"""
+        <div style="display:flex; gap:12px; font-family:sans-serif; color:#fff; background:#0A0E27; padding:10px; border-radius:8px;">
+          <div id="cy" style="flex:2; height:{height}px; border:1px solid #1A1F36; border-radius:6px; background:#0D1333;"></div>
+          <div id="node-panel" style="flex:1; height:{height}px; overflow-y:auto; padding:12px; border:1px solid #1A1F36; border-radius:6px; background:#12183B;">
+            <h4 style="margin-top:0; color:#00D9FF;">Click a node to inspect</h4>
+            <p style="color:#B0BEC5; font-size:0.9rem;">Select any paper node in the graph to read its abstract, community, citation count, and arXiv link. Red edges indicate contrasting/disagreeing citations.</p>
+          </div>
+        </div>
+        <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+        <script>
+          const elements = {elements_json};
+          const cy = cytoscape({{
+            container: document.getElementById('cy'),
+            elements: elements,
+            style: [
+              {{
+                selector: 'node',
+                style: {{
+                  'label': 'data(label)',
+                  'background-color': 'data(color)',
+                  'width': 'data(size)',
+                  'height': 'data(size)',
+                  'color': '#E2E8F0',
+                  'font-size': '10px',
+                  'text-wrap': 'wrap',
+                  'text-max-width': '90px'
+                }}
+              }},
+              {{
+                selector: 'edge',
+                style: {{
+                  'width': 1.8,
+                  'line-color': 'data(color)',
+                  'target-arrow-color': 'data(color)',
+                  'target-arrow-shape': 'triangle',
+                  'curve-style': 'bezier'
+                }}
+              }}
+            ],
+            layout: {{ name: 'cose', animate: false }}
+          }});
+          cy.on('tap', 'node', function(evt) {{
+            const d = evt.target.data();
+            const panel = document.getElementById('node-panel');
+            panel.innerHTML = `
+              <h4 style="margin-top:0; color:#00D9FF;">${{d.title}}</h4>
+              <p style="font-size:0.85rem; color:#B0BEC5;"><b>Authors:</b> ${{d.authors}}</p>
+              <p style="font-size:0.85rem; color:#B0BEC5;"><b>Published:</b> ${{d.published}} | <b>Community:</b> ${{d.community}} | <b>In-Citations:</b> ${{d.citations}}</p>
+              <p style="font-size:0.9rem; line-height:1.45; color:#F1F5F9;">${{d.summary}}</p>
+              ${{d.url ? `<p><a href="${{d.url}}" target="_blank" style="color:#00D9FF; font-weight:bold;">Open on arXiv &rarr;</a></p>` : ''}}
+            `;
+          }});
+        </script>
+        """

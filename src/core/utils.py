@@ -1,8 +1,8 @@
-import pandas as pd
-import numpy as np
 import re
-from typing import Dict, List
 from datetime import datetime
+from typing import Dict, List
+
+import pandas as pd
 
 
 def load_papers(csv_path: str = 'data/papers.csv') -> pd.DataFrame:
@@ -79,7 +79,7 @@ def extract_year(date_str: str) -> int:
         if isinstance(date_str, str):
             return int(date_str.split('-')[0])
         return date_str.year
-    except:
+    except Exception:
         return 0
 
 
@@ -91,7 +91,7 @@ def format_date(date_str: str, fmt: str = '%b %d, %Y') -> str:
         else:
             date = date_str
         return date.strftime(fmt)
-    except:
+    except Exception:
         return str(date_str)
 
 
@@ -169,7 +169,7 @@ def get_time_since(date_str: str) -> str:
         else:
             years = delta.days // 365
             return f"{years} year{'s' if years > 1 else ''} ago"
-    except:
+    except Exception:
         return str(date_str)
 
 
@@ -182,5 +182,5 @@ def safe_divide(numerator: float, denominator: float, default: float = 0.0) -> f
     """Safe division with default."""
     try:
         return numerator / denominator if denominator != 0 else default
-    except:
+    except Exception:
         return default

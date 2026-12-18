@@ -1,0 +1,25 @@
+source_paper_id,cited_paper_id,citation_sentence
+2,1,The Transformer replaces recurrent attention alignment from Bahdanau et al. (2014) with pure self-attention.
+3,2,BERT builds directly upon the Transformer encoder architecture introduced by Vaswani et al. (2017).
+4,3,"However, RoBERTa shows that BERT (Devlin et al., 2018) was significantly undertrained and improves results via dynamic masking."
+5,3,Dense Passage Retrieval initializes its dual-encoder query and passage encoders from BERT.
+6,5,"RAG uses Dense Passage Retrieval (Karpukhin et al., 2020) as its non-parametric dense retriever."
+6,2,RAG pairs a pre-trained Transformer seq2seq generator with retrieved Wikipedia passages.
+7,2,GPT-3 scales the autoregressive Transformer decoder architecture of Vaswani et al. (2017) to 175B parameters.
+7,3,"Unlike BERT's bidirectional pretraining, GPT-3 evaluates zero-shot and few-shot prompting without fine-tuning."
+8,3,REALM pre-trains a BERT-style masked language model augmented with a differentiable latent retriever.
+9,8,RETRO builds on retrieval-augmented pretraining lines such as REALM by scaling retrieval to trillions of tokens.
+9,6,"Unlike RAG which fine-tunes on downstream QA, RETRO conditions an autoregressive LM on chunked neighbors during pretraining."
+10,7,Chain-of-Thought prompting elicits multi-step arithmetic and symbolic reasoning in GPT-3.
+11,10,ReAct extends Chain-of-Thought reasoning traces by interleaving them with external search actions.
+11,7,ReAct evaluates interleaved reasoning and acting using large autoregressive language models.
+12,2,"LLaMA adopts the Transformer architecture with pre-normalization, SwiGLU, and rotary embeddings."
+12,7,LLaMA-13B outperforms GPT-3 (175B) on most benchmarks while training solely on public data.
+13,6,"However, standard single-pass RAG fails on long-form generation; FLARE actively retrieves whenever token confidence drops."
+13,11,FLARE relates to ReAct in interleaving generation with external retrieval queries.
+14,6,"Unlike standard RAG which retrieves indiscriminately, Self-RAG learns adaptive retrieval and critique tokens."
+14,12,Self-RAG fine-tunes LLaMA-2 (7B and 13B) to emit reflection tokens during generation.
+15,6,"However, RAG can be misled by irrelevant passages; CRAG introduces a retrieval evaluator and web fallback."
+15,14,CRAG compares against Self-RAG and shows complementary gains when retrieval quality is noisy.
+16,6,"Unlike baseline vector RAG which fails on global corpus summarization, GraphRAG uses hierarchical community summaries."
+16,12,GraphRAG evaluates query-focused summarization using modern foundation language models.

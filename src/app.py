@@ -1,15 +1,28 @@
-import streamlit as st
+import io
+
+import networkx as nx
 import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+import config
+from agents.citation_extractor import CitationExtractorAgent
+from agents.genealogy_analyzer import GenealogySynthesizerAgent
+from agents.graph_builder import GraphBuilderAgent
+from agents.orchestrator import CitationWorkflowOrchestrator
 from agents.planner import PlannerAgent
 from agents.searcher import SearcherAgent
-from agents.citation_extractor import CitationExtractorAgent
-from agents.graph_builder import GraphBuilderAgent
-from agents.genealogy_analyzer import GenealogySynthesizerAgent
 from agents.visualizer import VisualizerAgent
-from agents.orchestrator import CitationWorkflowOrchestrator
-from core.utils import clean_title, clean_authors, format_date
+from core.analytics import (
+    compute_bridge_papers,
+    compute_disruption_index,
+    detect_contrasting_edges,
+    detect_hybrid_communities,
+    generate_reading_path,
+)
+from core.utils import clean_authors, format_date
+from viz.network_graph import NetworkGraphVisualizer
 from viz.styles import get_color_scheme, get_custom_css
-
 
 # Page config
 st.set_page_config(
@@ -23,15 +36,26 @@ st.set_page_config(
 colors = get_color_scheme('dark')
 st.markdown(get_custom_css('dark'), unsafe_allow_html=True)
 
-# Initialize agents and LangGraph orchestrator
+# Initialize agents and LangGraph orchestrator (automatically falls back to data/prebuilt/)
 @st.cache_resource
 def init_agents():
+    p_csv = str(config.PAPERS_CSV)
+    e_csv = str(config.CITATION_EDGES_CSV)
+    g_path = str(config.GRAPHML_PATH)
+    c_path = str(config.ALL_CITATIONS_CSV)
+    m_path = str(config.PAPER_METRICS_CSV)
+    f_path = str(config.FAISS_INDEX_PATH)
+
     planner = PlannerAgent()
-    searcher = SearcherAgent()
+    searcher = SearcherAgent(papers_csv=p_csv, model_name=config.EMBEDDING_MODEL, faiss_index_path=f_path)
     citation_extractor = CitationExtractorAgent()
-    graph_builder = GraphBuilderAgent()
-    genealogy_analyzer = GenealogySynthesizerAgent()
-    visualizer = VisualizerAgent()
+    graph_builder = GraphBuilderAgent(papers_csv=p_csv, edges_csv=e_csv, graphml_path=g_path)
+    genealogy_analyzer = GenealogySynthesizerAgent(
+        papers_csv=p_csv, edges_csv=e_csv, graphml_path=g_path, citations_csv=c_path
+    )
+    visualizer = VisualizerAgent(
+        papers_csv=p_csv, edges_csv=e_csv, graphml_path=g_path, metrics_csv=m_path
+    )
     orchestrator = CitationWorkflowOrchestrator(
         planner=planner,
         searcher=searcher,
@@ -112,13 +136,20 @@ with st.sidebar:
     st.markdown("### 📋 Navigation")
     page = st.radio(
         "Select a feature:",
-        ["🔍 Search Papers", "🧬 Paper Genealogy", "📊 Network Analysis", "👥 Research Communities", "📈 Metrics Dashboard"],
+        [
+            "🔍 Search Papers",
+            "🧬 Paper Genealogy",
+            "📊 Network Analysis",
+            "📚 Reading Path & Disruption",
+            "👥 Research Communities",
+            "📈 Metrics Dashboard",
+        ],
         key="nav"
     )
     
     st.markdown("---")
     
-    st.markdown("### ⚙️ Settings")
+    st.markdown("### ⚙️ Settings & Filters")
     layout_type = st.selectbox(
         "Graph Layout",
         ["spring", "circular", "kamada_kawai"],
@@ -129,6 +160,31 @@ with st.sidebar:
         "Top Papers to Show",
         1, 20, 10,
         help="Number of top papers to display"
+    )
+
+    papers_all_df = agents['graph_builder'].graph.papers_df
+    years_series = pd.to_datetime(papers_all_df['published'], errors='coerce').dt.year.dropna()
+    min_yr = int(years_series.min()) if len(years_series) else 2014
+    max_yr = int(years_series.max()) if len(years_series) else 2026
+    if min_yr < max_yr:
+        year_range = st.slider("Year Range", min_yr, max_yr, (min_yr, max_yr))
+    else:
+        year_range = (min_yr, max_yr)
+
+    edge_filter = st.selectbox(
+        "Edge Type / Stance",
+        ["all", "methodology", "result", "background", "contrasting"],
+        help="Filter graph edges by citation intent or NLI contrasting stance",
+    )
+
+    buf = io.BytesIO()
+    nx.write_graphml(agents['graph_builder'].graph.G, buf)
+    st.download_button(
+        "⬇️ Export GraphML (Gephi)",
+        data=buf.getvalue(),
+        file_name="citation_network.graphml",
+        mime="application/xml",
+        use_container_width=True,
     )
 
 
@@ -268,42 +324,129 @@ elif page == "🧬 Paper Genealogy":
 
 # Page: Network Analysis
 elif page == "📊 Network Analysis":
-    st.markdown("### Citation Network Visualization")
-    
-    viz_option = st.tabs(["Network Graph", "Top Papers", "Citation Flow"])
-    
+    st.markdown("### Interactive Citation Network")
+
+    base_graph = agents['graph_builder'].graph.G.copy()
+    detect_contrasting_edges(base_graph)
+    papers_df = agents['graph_builder'].graph.papers_df.copy()
+    papers_df['_year'] = pd.to_datetime(papers_df['published'], errors='coerce').dt.year
+    allowed_nodes = set(
+        papers_df[
+            (papers_df['_year'].isna())
+            | ((papers_df['_year'] >= year_range[0]) & (papers_df['_year'] <= year_range[1]))
+        ]['paper_id'].astype(int).tolist()
+    )
+
+    filtered_G = base_graph.subgraph(allowed_nodes).copy()
+    if edge_filter != "all":
+        to_remove = []
+        for u, v, data in filtered_G.edges(data=True):
+            if edge_filter == "contrasting":
+                if data.get("nli_label") != "contrasting":
+                    to_remove.append((u, v))
+            elif data.get("primary_intent") != edge_filter:
+                to_remove.append((u, v))
+        filtered_G.remove_edges_from(to_remove)
+
+    comm_map, modularity, comm_summaries = detect_hybrid_communities(filtered_G, papers_df)
+    local_viz = NetworkGraphVisualizer(filtered_G, papers_df, agents['visualizer'].metrics_df)
+
+    viz_option = st.tabs(["Interactive Graph (Click Nodes)", "Plotly Network", "Community Heatmap", "Top Papers", "Citation Flow"])
+
     with viz_option[0]:
-        with st.spinner("Generating network graph..."):
-            viz_result = agents['visualizer'].create_network_graph(
-                layout=layout_type,
-                node_color_metric='pagerank'
-            )
-            
-            if viz_result['status'] == 'success':
-                st.plotly_chart(viz_result['figure'], use_container_width=True)
-            else:
-                st.error(f"Error: {viz_result.get('error', 'Unknown error')}")
-    
+        st.caption(f"Showing {filtered_G.number_of_nodes()} papers and {filtered_G.number_of_edges()} edges (Modularity: {modularity:.3f})")
+        cy_html = local_viz.create_cytoscape_html(communities=comm_map)
+        components.html(cy_html, height=620, scrolling=False)
+
     with viz_option[1]:
+        with st.spinner("Generating network graph..."):
+            fig = local_viz.create_network_graph(layout=layout_type, node_color_metric='pagerank')
+            st.plotly_chart(fig, use_container_width=True)
+
+    with viz_option[2]:
+        heatmap_fig = local_viz.create_community_heatmap(comm_map)
+        st.plotly_chart(heatmap_fig, use_container_width=True)
+
+    with viz_option[3]:
         with st.spinner("Generating top papers chart..."):
             viz_result = agents['visualizer'].create_top_papers_chart(
                 metric='pagerank',
                 top_k=top_k
             )
-            
             if viz_result['status'] == 'success':
                 st.plotly_chart(viz_result['figure'], use_container_width=True)
             else:
                 st.error(f"Error: {viz_result.get('error', 'Unknown error')}")
-    
-    with viz_option[2]:
+
+    with viz_option[4]:
         with st.spinner("Generating citation flow chart..."):
             viz_result = agents['visualizer'].create_citation_flow_chart()
-            
             if viz_result['status'] == 'success':
                 st.plotly_chart(viz_result['figure'], use_container_width=True)
             else:
                 st.error(f"Error: {viz_result.get('error', 'Unknown error')}")
+
+
+# Page: Reading Path & Disruption
+elif page == "📚 Reading Path & Disruption":
+    st.markdown("### Reading Path, Disruption Index (CD), & Map of Disagreement")
+
+    topic_query = st.text_input(
+        "Optional topic focus for reading path:",
+        placeholder="e.g., retrieval augmented generation, self-attention",
+        key="reading_path_topic",
+    )
+    gb = agents['graph_builder'].graph
+    seed_ids = None
+    if topic_query:
+        s_res = agents['searcher'].execute(topic_query, k=8)
+        seed_ids = [int(p['paper_id']) for p in s_res.get('papers', [])]
+
+    path_items = generate_reading_path(gb.G, gb.papers_df, seed_paper_ids=seed_ids, k=8)
+    st.markdown("#### 🧭 Recommended 8-Paper Reading Order")
+    for item in path_items:
+        with st.container(border=True):
+            st.markdown(f"**Step {item.step}. {item.title}** ({item.published})")
+            st.caption(f"{clean_authors(item.authors)} • PageRank: {item.pagerank:.4f} • Betweenness: {item.betweenness:.4f}")
+            st.write(item.rationale)
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown("#### 💥 Top Disruptive vs Consolidating Papers (CD Index)")
+        cd = compute_disruption_index(gb.G)
+        cd_rows = []
+        for pid, score in sorted(cd.items(), key=lambda x: x[1], reverse=True)[:10]:
+            title = gb.papers_df.loc[gb.papers_df['paper_id'] == pid, 'title'].iloc[0]
+            cd_rows.append({"paper_id": pid, "title": title[:55], "CD_index": round(score, 3)})
+        st.dataframe(pd.DataFrame(cd_rows), use_container_width=True, hide_index=True)
+
+    with col_b:
+        st.markdown("#### 🌉 Cross-Community Bridge Papers")
+        comm_map, _, _ = detect_hybrid_communities(gb.G, gb.papers_df)
+        bridges = compute_bridge_papers(gb.G, comm_map, gb.papers_df, top_k=8)
+        st.dataframe(
+            pd.DataFrame([
+                {
+                    "title": b["title"][:50],
+                    "community": b["community"],
+                    "linked_comms": b["connected_communities"],
+                    "bridge_score": round(b["bridge_score"], 4),
+                }
+                for b in bridges
+            ]),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.markdown("#### ⚡ Map of Disagreement (Contrasting Citation Edges)")
+    contrasting = detect_contrasting_edges(gb.G)
+    if contrasting:
+        for edge in contrasting[:10]:
+            src_title = gb.papers_df.loc[gb.papers_df['paper_id'] == edge['source'], 'title'].iloc[0]
+            tgt_title = gb.papers_df.loc[gb.papers_df['paper_id'] == edge['target'], 'title'].iloc[0]
+            st.warning(f"**{src_title}** → *{tgt_title}*: \"{edge['citation_sentence']}\"")
+    else:
+        st.info("No contrasting citation edges detected in the current corpus.")
 
 
 # Page: Research Communities

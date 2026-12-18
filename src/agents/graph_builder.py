@@ -1,5 +1,5 @@
-from typing import Dict, List
-import pandas as pd
+from typing import Dict
+
 from core.graph import CitationGraph
 
 

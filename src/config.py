@@ -5,6 +5,7 @@ Settings can be overridden via environment variables.
 
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -16,25 +17,41 @@ load_dotenv()
 
 PROJECT_ROOT = Path(__file__).parent.parent
 DATA_DIR = Path(os.getenv('DATA_DIR', PROJECT_ROOT / 'data'))
+PREBUILT_DIR = PROJECT_ROOT / 'data' / 'prebuilt'
 NOTEBOOKS_DIR = PROJECT_ROOT / 'notebooks'
 
 # Create data directory if it doesn't exist
 DATA_DIR.mkdir(exist_ok=True)
 
+
+def _resolve_data_file(env_var: str, filename: str) -> Path:
+    """Resolve data file from env/DATA_DIR, falling back to data/prebuilt if present."""
+    override = os.getenv(env_var)
+    if override:
+        return Path(override)
+    primary = DATA_DIR / filename
+    if primary.exists():
+        return primary
+    prebuilt = PREBUILT_DIR / filename
+    if prebuilt.exists():
+        return prebuilt
+    return primary
+
+
 # ============================================================================
 # Data File Paths
 # ============================================================================
 
-PAPERS_CSV = Path(os.getenv('PAPERS_CSV', DATA_DIR / 'papers.csv'))
-CITATION_EDGES_CSV = Path(os.getenv('EDGES_CSV', DATA_DIR / 'citation_edges.csv'))
-ALL_CITATIONS_CSV = DATA_DIR / 'all_citations.csv'
-CITATION_STATS_JSON = DATA_DIR / 'citation_stats.json'
-PAPER_METRICS_CSV = DATA_DIR / 'paper_metrics.csv'
-CITATION_FLOWS_CSV = DATA_DIR / 'citation_flows.csv'
-GENEALOGY_INFO_CSV = DATA_DIR / 'genealogy_info.csv'
+PAPERS_CSV = _resolve_data_file('PAPERS_CSV', 'papers.csv')
+CITATION_EDGES_CSV = _resolve_data_file('EDGES_CSV', 'citation_edges.csv')
+ALL_CITATIONS_CSV = _resolve_data_file('ALL_CITATIONS_CSV', 'all_citations.csv')
+CITATION_STATS_JSON = _resolve_data_file('CITATION_STATS_JSON', 'citation_stats.json')
+PAPER_METRICS_CSV = _resolve_data_file('PAPER_METRICS_CSV', 'paper_metrics.csv')
+CITATION_FLOWS_CSV = _resolve_data_file('CITATION_FLOWS_CSV', 'citation_flows.csv')
+GENEALOGY_INFO_CSV = _resolve_data_file('GENEALOGY_INFO_CSV', 'genealogy_info.csv')
 
-FAISS_INDEX_PATH = Path(os.getenv('FAISS_INDEX', DATA_DIR / 'faiss.index'))
-GRAPHML_PATH = Path(os.getenv('GRAPHML_PATH', DATA_DIR / 'citation_network.graphml'))
+FAISS_INDEX_PATH = _resolve_data_file('FAISS_INDEX', 'faiss.index')
+GRAPHML_PATH = _resolve_data_file('GRAPHML_PATH', 'citation_network.graphml')
 
 # ============================================================================
 # NLP & Embeddings

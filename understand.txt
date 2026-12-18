@@ -1,0 +1,62 @@
+1. How the Project Works & End-to-End Flow
+
+The project has two halves: an offline data-preparation pipeline (notebooks/01–04) that builds the corpus, citation graph, and metrics in data/, and an interactive Streamlit app (src/app.py) powered by a LangGraph state machine (orchestrator.py).
+
+text
+[Offline Notebooks]
+01_data_prep.ipynb ──► data/papers.csv + data/seed_citation_edges.csv
+        │
+02_citation_extraction.ipynb ──► data/all_citations.csv + data/citation_edges.csv + data/citation_stats.json
+        │
+03_graph_analysis.ipynb ──► data/paper_metrics.csv + data/citation_flows.csv + data/genealogy_info.csv + data/citation_network.graphml
+        │
+04_visualization.ipynb ──► viz/*.html (optional static exports)
+[Runtime App: src/app.py]
+User Query ──► CitationWorkflowOrchestrator (LangGraph StateGraph)
+                   ├─► planner (PlannerAgent picks strategy + agent list)
+                   ├─► conditional routing through:
+                   │     searcher ──► citation_extractor ──► graph_builder ──► genealogy_analyzer ──► visualizer
+                   └─► Streamlit UI renders papers, metrics, verified narratives, & Plotly charts
+2. Why KNOWN_PAPERS Exists in Notebook 02
+
+In 02_citation_extraction.ipynb (and CitationExtractor in models.py), KNOWN_PAPERS maps landmark AI/ML first-author surnames (Vaswani: 2017, Devlin: 2018, Brown: 2020, etc.) to their publication years.
+
+Why it's there: arXiv abstracts rarely include formal bibliography entries or Author (YYYY) parentheticals—authors usually just write "following Vaswani et al." or "similar to BERT / Devlin" without a year. KNOWN_PAPERS acts as a domain-specific heuristic fallback for regex extraction so mentions of those landmark authors still produce (author, year) pairs that fuzzy_match_paper() can attempt to link to papers.csv.
+How it fits now: Because 01_data_prep.ipynb now seeds on a paper (1706.03762) and expands real references/citations via Semantic Scholar (writing data/seed_citation_edges.csv), notebook 02 merges those real citation edges with any abstract-regex links—and raises a ValueError if zero real edges exist.
+3. Codebase Breakdown Across All Folders & Files
+Root & Housekeeping
+.gitignore: Ignores __pycache__/, .venv/, .env, generated data/* artifacts, and viz/*.html.
+LICENSE: MIT license.
+requirements.txt: Runtime dependencies (streamlit, pandas, numpy, faiss-cpu, sentence-transformers, transformers, networkx, plotly, langgraph, scikit-learn, scipy, requests, tqdm, PyYAML).
+env_example: Template for .env (HF_API_TOKEN, LLM_MODEL, EMBEDDING_MODEL, file paths, layout/search parameters).
+README.md: Project overview, architecture, setup, and limitations.
+.github/workflows/ci.yml: GitHub Actions CI running nbstripout --verify and pytest -v on Python 3.11 and 3.12.
+data/.gitkeep: Keeps data/ tracked while generated CSV/index/GraphML files stay untracked.
+notebooks/ (Offline Data & Analysis Pipeline)
+01_data_prep.ipynb: Seeds on arXiv 1706.03762 and expands 2 hops via Semantic Scholar references/citations (with a SortCriterion.Relevance arXiv fallback), producing data/papers.csv and data/seed_citation_edges.csv.
+02_citation_extraction.ipynb: Extracts regex/landmark citations + containing sentences from abstracts, merges them with seed_citation_edges.csv, stops with ValueError if no real edges exist, and writes all_citations.csv, citation_edges.csv, and citation_stats.json.
+03_graph_analysis.ipynb: Builds the nx.DiGraph, computes centrality (in-degree, out-degree, PageRank, betweenness), greedy-modularity communities, temporal citation flows, and genealogy counts, saving paper_metrics.csv, citation_flows.csv, genealogy_info.csv, citation_network.graphml, and graph_summary.json.
+04_visualization.ipynb: Generates standalone Plotly HTML exports in viz/.
+src/ (Application & Core Modules)
+src/config.py: Loads .env and defines centralized paths, model IDs, search/graph/genealogy settings, and validate_config().
+src/app.py: Streamlit UI with 5 pages (Search Papers, Paper Genealogy, Network Analysis, Research Communities, Metrics Dashboard). The Search page invokes CitationWorkflowOrchestrator.run(...) and displays the strategy, LangGraph execution trace, search results, citation summary, grounded genealogy + AURA verification details, and Plotly charts.
+src/core/ (Domain Logic)
+embeddings.py: EmbeddingGenerator wrapping SentenceTransformer with L2-normalized encoding and cosine similarity helpers.
+retrieval.py: PaperRetriever indexing title + summary with L2-normalized vectors in faiss.IndexFlatIP (cosine similarity) and auto-rebuilding legacy L2 indexes.
+graph.py: CitationGraph wrapping nx.DiGraph (GraphML load/save with integer node IDs, centrality, top papers, trace_genealogy() via BFS, greedy-modularity communities, shortest path, neighbors).
+models.py:
+CitationExtractor: Regex + KNOWN_PAPERS extractor for abstracts.
+GenealogySynthesizer: Builds grounded prompts with target/ancestor/descendant abstracts and citation sentences (build_genealogy_prompt), calls HuggingFace Inference API (or builds a grounded template), and runs AURA-style claim verification (verify_genealogy, _deterministic_verify_claims, _llm_verify_claims) to flag/filter unsupported claims and compute a grounding_score.
+utils.py: CSV loaders and formatting/text-cleaning helpers (clean_title, clean_authors, format_date, truncate_text, etc.).
+src/agents/ (Agent Wrappers & LangGraph Orchestration)
+planner.py: PlannerAgent maps query intent keywords to a strategy (search, genealogy, community, metrics, full_analysis), agent sequence, and metadata flags (depth, include_visualization, include_metrics).
+orchestrator.py: CitationWorkflowOrchestrator compiles a LangGraph StateGraph(WorkflowState) where planner populates planned_agents and conditional edges route dynamically through searcher, citation_extractor, graph_builder, genealogy_analyzer, and visualizer.
+searcher.py: SearcherAgent wraps PaperRetriever for query search, multi-query search, similar-paper lookup, and category filtering.
+citation_extractor.py: CitationExtractorAgent wraps CitationExtractor with batch aggregation and author/pattern statistics.
+graph_builder.py: GraphBuilderAgent wraps CitationGraph for stats, rankings, neighbors, communities, shortest paths, and connected components.
+genealogy_analyzer.py: GenealogySynthesizerAgent traces ancestors/descendants, gathers abstracts and citation sentences from the graph/CSVs/abstracts, and returns the narrative plus AURA verification report.
+visualizer.py: VisualizerAgent wraps NetworkGraphVisualizer for network, top-papers, community, citation-flow, and radar comparison charts.
+src/viz/ & tests/
+network_graph.py: NetworkGraphVisualizer builds interactive Plotly figures (spring, circular, kamada_kawai layouts, top-papers bars, community graphs, citation-flow histograms).
+styles.py: Dark/light color palettes and Streamlit CSS/HTML helpers.
+tests/: Pytest suite covering FAISS IndexFlatIP normalization & legacy rebuild (test_retrieval.py), LangGraph routing (test_langgraph_orchestrator.py), grounded genealogy & AURA verification (test_genealogy_verification.py), and GraphML/notebook checks (test_citation_pipeline_and_notebooks.py) using fixtures in conftest.py.

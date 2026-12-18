@@ -1,7 +1,9 @@
 from pathlib import Path
+
 import nbformat
 import pandas as pd
 import pytest
+
 from core.graph import CitationGraph
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

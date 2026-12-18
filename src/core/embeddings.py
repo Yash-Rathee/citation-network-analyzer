@@ -1,7 +1,7 @@
+from typing import List, Union
+
 import numpy as np
 from sentence_transformers import SentenceTransformer
-from typing import List, Union, Tuple
-import torch
 
 
 class EmbeddingGenerator:

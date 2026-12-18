@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from agents.citation_extractor import CitationExtractorAgent
 from agents.genealogy_analyzer import GenealogySynthesizerAgent
 from agents.graph_builder import GraphBuilderAgent
