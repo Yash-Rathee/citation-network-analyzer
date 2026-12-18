@@ -9,6 +9,7 @@ Advanced citation-network analytics:
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -19,6 +20,9 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, roc_auc_score
 
 from core.schemas import CommunitySummary, LinkPredictionMetrics, ReadingPathItem
+
+logger = logging.getLogger(__name__)
+_NLI_CACHE: Dict[str, Any] = {}
 
 _CONTRAST_CUES = (
     "however",
@@ -59,52 +63,97 @@ def compute_intent_weighted_pagerank(G: nx.DiGraph, alpha: float = 0.85) -> Dict
     return {int(k): float(v) for k, v in nx.pagerank(G, alpha=alpha, weight="weight").items()}
 
 
+def get_nli_pipeline(model_name: Optional[str] = None, use_nli: Optional[bool] = None) -> Any:
+    """Lazy-load an optional local cross-encoder/NLI pipeline."""
+    import config
+
+    enabled = config.USE_NLI if use_nli is None else use_nli
+    if not enabled:
+        return None
+    target_model = model_name or config.NLI_MODEL
+    if not target_model:
+        return None
+    if target_model in _NLI_CACHE:
+        return _NLI_CACHE[target_model]
+    try:
+        from transformers import pipeline
+
+        pipe = pipeline("text-classification", model=target_model)
+        _NLI_CACHE[target_model] = pipe
+        return pipe
+    except Exception as exc:
+        logger.warning(
+            "Could not load NLI model '%s' (%s); falling back to lexical contrasting-edge heuristic.",
+            target_model,
+            exc,
+        )
+        return None
+
+
 def classify_citation_stance(
     citation_sentence: str,
     nli_pipeline: Any = None,
-) -> Tuple[str, float]:
+) -> Tuple[str, float, str]:
     """
     Classify a citation context as 'contrasting', 'supports', or 'neutral'.
-    Uses an optional HuggingFace NLI pipeline if supplied, with a fast lexical fallback.
+    Returns (label, score, detector) where detector is 'nli' or 'lexical'.
     """
     text = (citation_sentence or "").strip()
     if not text:
-        return "neutral", 0.0
+        return "neutral", 0.0, "lexical"
 
     if nli_pipeline is not None:
         try:
-            res = nli_pipeline(
-                text,
-                candidate_labels=["contradicts or criticizes prior work", "supports or extends prior work", "neutral background"],
-            )
-            top_label = res["labels"][0].lower()
-            top_score = float(res["scores"][0])
-            if "contradict" in top_label:
-                return "contrasting", top_score
-            if "support" in top_label:
-                return "supports", top_score
-            return "neutral", top_score
-        except Exception:
-            pass
+            # Support both zero-shot-style dict output and CrossEncoder / text-classification output
+            raw = nli_pipeline(text)
+            if isinstance(raw, dict) and "labels" in raw and "scores" in raw:
+                top_label = str(raw["labels"][0]).lower()
+                top_score = float(raw["scores"][0])
+            elif isinstance(raw, list) and raw and isinstance(raw[0], dict):
+                top_label = str(raw[0].get("label", "")).lower()
+                top_score = float(raw[0].get("score", 0.0))
+            else:
+                top_label = ""
+                top_score = 0.0
+
+            if "contradict" in top_label or "contrast" in top_label:
+                return "contrasting", top_score, "nli"
+            if "entail" in top_label or "support" in top_label:
+                return "supports", top_score, "nli"
+            if top_label:
+                return "neutral", top_score, "nli"
+        except Exception as exc:
+            logger.warning("NLI inference failed (%s); falling back to lexical heuristic.", exc)
 
     lower = text.lower()
     contrast_hits = sum(1 for cue in _CONTRAST_CUES if cue in lower)
     support_hits = sum(1 for cue in _SUPPORT_CUES if cue in lower)
     if contrast_hits > support_hits:
-        return "contrasting", min(0.95, 0.55 + 0.15 * contrast_hits)
+        return "contrasting", min(0.95, 0.55 + 0.15 * contrast_hits), "lexical"
     if support_hits > 0:
-        return "supports", min(0.95, 0.55 + 0.10 * support_hits)
-    return "neutral", 0.5
+        return "supports", min(0.95, 0.55 + 0.10 * support_hits), "lexical"
+    return "neutral", 0.5, "lexical"
 
 
-def detect_contrasting_edges(G: nx.DiGraph, nli_pipeline: Any = None) -> List[Dict[str, Any]]:
-    """Annotate graph edges with NLI stance labels and return contrasting edges."""
+def detect_contrasting_edges(
+    G: nx.DiGraph,
+    nli_pipeline: Any = None,
+    use_nli: Optional[bool] = None,
+    nli_model: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Annotate graph edges with NLI/lexical stance labels, detector, and return contrasting edges."""
+    if nli_pipeline is None:
+        nli_pipeline = get_nli_pipeline(model_name=nli_model, use_nli=use_nli)
+        if nli_pipeline is None:
+            logger.info("Contrasting-edge detection using lexical heuristic fallback.")
+
     contrasting = []
     for u, v, data in G.edges(data=True):
         sent = str(data.get("citation_sentence", "") or "")
-        label, score = classify_citation_stance(sent, nli_pipeline=nli_pipeline)
+        label, score, detector = classify_citation_stance(sent, nli_pipeline=nli_pipeline)
         data["nli_label"] = label
         data["nli_score"] = score
+        data["detector"] = detector
         if label == "contrasting":
             contrasting.append(
                 {
@@ -112,6 +161,7 @@ def detect_contrasting_edges(G: nx.DiGraph, nli_pipeline: Any = None) -> List[Di
                     "target": int(v),
                     "citation_sentence": sent,
                     "nli_score": round(score, 3),
+                    "detector": detector,
                 }
             )
     return contrasting
@@ -556,3 +606,80 @@ def compute_community_alignment(
     nmi = float(normalized_mutual_info_score(y_true, y_pred))
     ari = float(adjusted_rand_score(y_true, y_pred))
     return round(nmi, 4), round(ari, 4)
+
+
+def compute_field_growth(papers_df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Compute papers per year and cumulative field growth curve."""
+    if papers_df.empty or "published" not in papers_df.columns:
+        return []
+    years = pd.to_datetime(papers_df["published"], errors="coerce").dt.year.dropna().astype(int)
+    if len(years) == 0:
+        return []
+    counts = years.value_counts().sort_index()
+    cumulative = 0
+    rows = []
+    for yr, cnt in counts.items():
+        cumulative += int(cnt)
+        rows.append({"year": int(yr), "papers": int(cnt), "cumulative": cumulative})
+    return rows
+
+
+def detect_emerging_clusters(
+    papers_df: pd.DataFrame,
+    comm_map: Dict[int, int],
+    recent_years: int = 2,
+    summaries: Optional[List[CommunitySummary]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Detect emerging clusters by comparing each community's paper share in the last
+    `recent_years` against its share in earlier years, plus a burst/growth score.
+    """
+    if papers_df.empty or not comm_map or "published" not in papers_df.columns:
+        return []
+
+    df = papers_df.copy()
+    df["_year"] = pd.to_datetime(df["published"], errors="coerce").dt.year
+    df = df.dropna(subset=["_year"]).copy()
+    df["_year"] = df["_year"].astype(int)
+    df["_comm"] = df["paper_id"].astype(int).map(comm_map)
+    df = df.dropna(subset=["_comm"]).copy()
+    df["_comm"] = df["_comm"].astype(int)
+    if df.empty:
+        return []
+
+    max_year = int(df["_year"].max())
+    cutoff = max_year - max(1, recent_years) + 1
+    recent_df = df[df["_year"] >= cutoff]
+    earlier_df = df[df["_year"] < cutoff]
+
+    total_recent = max(1, len(recent_df))
+    total_earlier = max(1, len(earlier_df))
+    label_map = {s.community_id: s.label for s in (summaries or [])}
+
+    results = []
+    for cid in sorted(df["_comm"].unique()):
+        cid_int = int(cid)
+        rec_cnt = int((recent_df["_comm"] == cid_int).sum())
+        ear_cnt = int((earlier_df["_comm"] == cid_int).sum())
+        rec_share = rec_cnt / total_recent
+        ear_share = ear_cnt / total_earlier if len(earlier_df) > 0 else 0.0
+        share_growth = rec_share - ear_share
+        # Smoothed Kleinberg-style burst ratio
+        burst_score = (rec_share + 0.01) / (ear_share + 0.01)
+        results.append(
+            {
+                "community_id": cid_int,
+                "label": label_map.get(cid_int, f"Community {cid_int}"),
+                "total_papers": int((df["_comm"] == cid_int).sum()),
+                "recent_papers": rec_cnt,
+                "earlier_papers": ear_cnt,
+                "recent_share": round(rec_share, 4),
+                "earlier_share": round(ear_share, 4),
+                "share_growth": round(share_growth, 4),
+                "burst_score": round(burst_score, 4),
+                "window": f"{cutoff}-{max_year}",
+            }
+        )
+
+    results.sort(key=lambda r: (r["share_growth"], r["burst_score"]), reverse=True)
+    return results

@@ -45,9 +45,11 @@ class CrawlConfig(BaseModel):
     seed_arxiv_id: str = "1706.03762"
     hops: int = Field(default=2, ge=1, le=3)
     max_papers: int = Field(default=2500, ge=10, le=10000)
-    per_page_limit: int = Field(default=100, ge=10, le=500)
+    per_page_limit: int = Field(default=100, ge=1, le=500)
+    max_edges_per_node: int = Field(default=500, ge=1, le=2000)
     fetch_specter2: bool = True
     use_openalex: bool = True
+    resume: bool = True
     db_path: str = "data/crawl_cache.sqlite"
     s2_api_key: Optional[str] = None
     openalex_mailto: Optional[str] = None
@@ -82,6 +84,10 @@ class LinkPredictionMetrics(BaseModel):
 
 
 class EvalMetrics(BaseModel):
+    meaningful: bool = True
+    warning: Optional[str] = None
+    num_papers: int = 0
+    num_edges: int = 0
     community_nmi: Optional[float] = None
     community_ari: Optional[float] = None
     community_modularity: Optional[float] = None

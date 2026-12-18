@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "description": "Hand-labeled retrieval evaluation queries. Rows with example=true are excluded from all metrics. Add real queries with example=false and relevant_arxiv_ids.",
+  "queries": [
+    {
+      "example": true,
+      "query": "self-attention sequence transduction without recurrence",
+      "relevant_arxiv_ids": ["1706.03762"]
+    },
+    {
+      "example": true,
+      "query": "dense passage retrieval dual encoder open-domain QA",
+      "relevant_arxiv_ids": ["2004.04906", "2005.11401"]
+    },
+    {
+      "example": true,
+      "query": "adaptive retrieval with reflection tokens",
+      "relevant_arxiv_ids": ["2310.11511", "2401.15884"]
+    }
+  ]
+}

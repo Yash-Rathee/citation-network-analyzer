@@ -40,7 +40,7 @@
 </node>
 <node id="5">
   <data key="d0">Dense Passage Retrieval for Open-Domain Question Answering</data>
-  <data key="d1">1908.08962</data>
+  <data key="d1">2004.04906</data>
   <data key="d2">2020-04-10</data>
   <data key="d3">Vladimir Karpukhin, Barlas Oguz, Sewon Min, Patrick Lewis, Ledell Wu</data>
   <data key="d4">cs.CL</data>
@@ -61,7 +61,7 @@
 </node>
 <node id="8">
   <data key="d0">REALM: Retrieval-Augmented Language Model Pre-Training</data>
-  <data key="d1">2004.04906</data>
+  <data key="d1">2002.08909</data>
   <data key="d2">2020-02-10</data>
   <data key="d3">Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, Ming-Wei Chang</data>
   <data key="d4">cs.CL</data>
@@ -96,7 +96,7 @@
 </node>
 <node id="13">
   <data key="d0">Active Retrieval Augmented Generation</data>
-  <data key="d1">2305.14283</data>
+  <data key="d1">2305.06983</data>
   <data key="d2">2023-05-23</data>
   <data key="d3">Zhengbao Jiang, Frank F. Xu, Luyu Gao, Zhiqing Sun, Qian Liu</data>
   <data key="d4">cs.CL</data>
@@ -117,7 +117,7 @@
 </node>
 <node id="16">
   <data key="d0">From Local to Global: A Graph RAG Approach to Query-Focused Summarization</data>
-  <data key="d1">2404.16130</data>
+  <data key="d1">2404.1613</data>
   <data key="d2">2024-04-24</data>
   <data key="d3">Darren Edge, Ha Trinh, Newman Cheng, Joshua Bradley, Alex Chao</data>
   <data key="d4">cs.CL</data>

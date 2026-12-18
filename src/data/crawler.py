@@ -196,6 +196,20 @@ class CitationCache:
         ).fetchone()
         return row is not None
 
+    def get_unexpanded_arxiv_ids(self) -> List[str]:
+        rows = self.conn.execute(
+            """
+            SELECT arxiv_id FROM papers
+            WHERE arxiv_id NOT IN (SELECT arxiv_id FROM expanded_nodes)
+            ORDER BY fetched_at ASC
+            """
+        ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def clear_expanded(self):
+        self.conn.execute("DELETE FROM expanded_nodes")
+        self.conn.commit()
+
     def paper_count(self) -> int:
         return int(self.conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
 
@@ -307,8 +321,13 @@ class SnowballCrawler:
                 resp = self.session.get(url, params=params, headers=headers, timeout=20)
                 if resp.status_code == 429:
                     retry_after = resp.headers.get("Retry-After")
-                    sleep_for = float(retry_after) if retry_after and retry_after.isdigit() else delay
-                    time.sleep(min(sleep_for, 16.0))
+                    sleep_for = delay
+                    if retry_after is not None:
+                        try:
+                            sleep_for = float(retry_after)
+                        except ValueError:
+                            sleep_for = delay
+                    time.sleep(min(max(0.0, sleep_for), 16.0))
                     delay *= 2
                     continue
                 if resp.status_code == 404:
@@ -332,13 +351,14 @@ class SnowballCrawler:
             return None
         clean_id = strip_arxiv_version(arxiv_id)
         authors = ", ".join(
-            a.get("name", "") for a in (paper.get("authors") or [])[:5] if a.get("name")
+            a.get("name", "") for a in (paper.get("authors") or [])[:5] if a and a.get("name")
         )
         published = paper.get("publicationDate") or (
             f"{paper['year']}-01-01" if paper.get("year") else ""
         )
         summary = (paper.get("abstract") or "").replace("\n", " ").strip()
-        categories = ", ".join(paper.get("fieldsOfStudy") or ["cs.CL"])
+        fields = [str(f) for f in (paper.get("fieldsOfStudy") or ["cs.CL"]) if f]
+        categories = ", ".join(fields) if fields else "cs.CL"
         emb = (paper.get("embedding") or {}).get("vector")
         return {
             "arxiv_id": clean_id,
@@ -390,22 +410,24 @@ class SnowballCrawler:
 
         neighbors = []
         for rw in ref_data.get("results", []):
+            if not rw or not rw.get("title"):
+                continue
             ids = rw.get("ids") or {}
             oa_arxiv = ids.get("arxiv") or ""
-            m = re.search(r"arxiv\.org/abs/([^\s/]+)", oa_arxiv)
+            m = re.search(r"(?:arxiv\.org/abs/|arXiv:)([^\s/]+)", oa_arxiv, re.IGNORECASE)
             if not m:
                 continue
             ref_arxiv = strip_arxiv_version(m.group(1))
             authors = ", ".join(
-                a.get("author", {}).get("display_name", "")
+                ((a or {}).get("author") or {}).get("display_name", "")
                 for a in (rw.get("authorships") or [])[:5]
-                if a.get("author", {}).get("display_name")
+                if ((a or {}).get("author") or {}).get("display_name")
             )
             neighbors.append(
                 {
                     "arxiv_id": ref_arxiv,
                     "openalex_id": rw.get("id"),
-                    "title": (rw.get("title") or "").strip(),
+                    "title": str(rw.get("title") or "").strip(),
                     "authors": authors or "Unknown",
                     "published": rw.get("publication_date") or "",
                     "summary": "",
@@ -415,15 +437,44 @@ class SnowballCrawler:
             )
         return neighbors
 
+    def _fetch_s2_edges_paginated(self, arxiv_id: str, endpoint: str) -> List[Dict[str, Any]]:
+        """Fetch S2 references/citations with limit/offset pagination."""
+        items: List[Dict[str, Any]] = []
+        offset = 0
+        limit = self.config.per_page_limit
+        while len(items) < self.config.max_edges_per_node:
+            data = self._request_with_backoff(
+                f"{S2_BASE}/ARXIV:{arxiv_id}/{endpoint}",
+                params={"fields": S2_EDGE_FIELDS, "limit": limit, "offset": offset},
+                headers=self._s2_headers(),
+            )
+            batch = (data or {}).get("data") or []
+            if not batch:
+                break
+            items.extend(batch)
+            next_offset = (data or {}).get("next")
+            if next_offset is None:
+                break
+            offset = int(next_offset)
+        return items
+
     def crawl(self) -> Tuple[pd.DataFrame, pd.DataFrame, Optional[np.ndarray]]:
         """Execute a cached 2-hop snowball crawl starting from seed_arxiv_id."""
         seed_id = strip_arxiv_version(self.config.seed_arxiv_id)
-        seed_rec = self.fetch_s2_paper(seed_id)
-        if seed_rec:
-            self.cache.upsert_paper(seed_rec)
+        if not self.config.resume:
+            self.cache.clear_expanded()
 
-        frontier = [seed_id]
+        if not self.cache.is_expanded(seed_id):
+            seed_rec = self.fetch_s2_paper(seed_id)
+            if seed_rec:
+                self.cache.upsert_paper(seed_rec)
+            frontier = [seed_id]
+        else:
+            frontier = self.cache.get_unexpanded_arxiv_ids()
+
         for hop in range(self.config.hops):
+            if not frontier:
+                break
             next_frontier: List[str] = []
             for curr_id in frontier:
                 if self.cache.paper_count() >= self.config.max_papers:
@@ -434,12 +485,7 @@ class SnowballCrawler:
                 for endpoint, direction in (("references", "ref"), ("citations", "cit")):
                     if self.cache.paper_count() >= self.config.max_papers:
                         break
-                    data = self._request_with_backoff(
-                        f"{S2_BASE}/ARXIV:{curr_id}/{endpoint}",
-                        params={"fields": S2_EDGE_FIELDS, "limit": self.config.per_page_limit},
-                        headers=self._s2_headers(),
-                    )
-                    for item in (data or {}).get("data", []):
+                    for item in self._fetch_s2_edges_paginated(curr_id, endpoint):
                         neighbor_raw = (
                             item.get("citedPaper") if direction == "ref" else item.get("citingPaper")
                         )
@@ -451,8 +497,8 @@ class SnowballCrawler:
                             self.cache.upsert_paper(rec)
                             next_frontier.append(nid)
 
-                        intents = item.get("intents") or []
-                        contexts = item.get("contexts") or []
+                        intents = [str(i) for i in (item.get("intents") or []) if i]
+                        contexts = [str(c).strip() for c in (item.get("contexts") or []) if c and str(c).strip()]
                         is_inf = bool(item.get("isInfluential", False))
                         src, tgt = (curr_id, nid) if direction == "ref" else (nid, curr_id)
                         if src != tgt:
@@ -463,7 +509,7 @@ class SnowballCrawler:
                                     "is_influential": is_inf,
                                     "intents": intents,
                                     "contexts": contexts,
-                                    "citation_sentence": contexts[0].strip() if contexts else "",
+                                    "citation_sentence": contexts[0] if contexts else "",
                                     "weight": compute_edge_weight(intents, is_inf),
                                     "source_api": "semantic_scholar",
                                 }

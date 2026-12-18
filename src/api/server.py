@@ -16,7 +16,9 @@ from agents.searcher import SearcherAgent
 from core.analytics import (
     compute_bridge_papers,
     compute_disruption_index,
+    compute_field_growth,
     detect_contrasting_edges,
+    detect_emerging_clusters,
     detect_hybrid_communities,
     generate_reading_path,
 )
@@ -134,6 +136,20 @@ def create_app(
             "modularity": round(modularity, 4),
             "communities": [s.model_dump() for s in summaries],
             "assignment": comm_map,
+        }
+
+    @app.get("/temporal")
+    def temporal(recent_years: int = Query(2, ge=1, le=10)):
+        gb = _get_graph_builder()
+        growth = compute_field_growth(gb.graph.papers_df)
+        comm_map, _, summaries = detect_hybrid_communities(gb.graph.G, gb.graph.papers_df)
+        emerging = detect_emerging_clusters(
+            gb.graph.papers_df, comm_map, recent_years=recent_years, summaries=summaries
+        )
+        return {
+            "recent_years": recent_years,
+            "field_growth": growth,
+            "emerging_clusters": emerging,
         }
 
     return app

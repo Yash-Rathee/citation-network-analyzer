@@ -75,6 +75,10 @@ HF_API_TOKEN = os.getenv('HF_API_TOKEN', None)
 # LLM model for genealogy synthesis via HF Inference API
 LLM_MODEL = os.getenv('LLM_MODEL', 'mistralai/Mistral-7B-Instruct-v0.1')
 
+# Optional cross-encoder NLI model for contrasting-edge detection (empty disables NLI download)
+NLI_MODEL = os.getenv('NLI_MODEL', 'cross-encoder/nli-deberta-v3-small')
+USE_NLI = os.getenv('USE_NLI', 'false').lower() == 'true'
+
 # ============================================================================
 # Retrieval Settings
 # ============================================================================

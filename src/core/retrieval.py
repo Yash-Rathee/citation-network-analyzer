@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Dict, List
 
@@ -10,12 +11,15 @@ from sentence_transformers import SentenceTransformer
 class PaperRetriever:
     """
     Retrieves papers using semantic search with FAISS (cosine similarity) and HuggingFace embeddings.
+    Enforces a model/dimension guard via a sidecar metadata file.
     """
     
     def __init__(self, papers_csv: str = 'data/papers.csv', 
                  model_name: str = 'all-MiniLM-L6-v2',
                  faiss_index_path: str = 'data/faiss.index',
-                 embedding_model=None):
+                 embedding_model=None,
+                 query_prefix: str = '',
+                 passage_prefix: str = ''):
         """
         Initialize paper retriever.
         
@@ -24,13 +28,18 @@ class PaperRetriever:
             model_name: HuggingFace model name for embeddings
             faiss_index_path: Path to FAISS index file
             embedding_model: Optional pre-initialized embedding model (useful for testing)
+            query_prefix: Optional instruction prefix applied to queries only
+            passage_prefix: Optional prefix applied to documents only
         """
         self.model_name = model_name
         self.faiss_index_path = faiss_index_path
+        self.meta_path = f"{faiss_index_path}.meta.json"
+        self.query_prefix = query_prefix
+        self.passage_prefix = passage_prefix
         self.embedding_model = embedding_model or SentenceTransformer(model_name)
         
         # Load papers
-        self.papers_df = pd.read_csv(papers_csv)
+        self.papers_df = pd.read_csv(papers_csv, dtype={'arxiv_id': str})
         self.paper_ids = self.papers_df['paper_id'].values if len(self.papers_df) > 0 else np.array([])
         
         # Load or create FAISS index
@@ -49,14 +58,27 @@ class PaperRetriever:
         """Build combined title + abstract strings for indexing."""
         titles = self.papers_df['title'].fillna('').astype(str)
         summaries = self.papers_df['summary'].fillna('').astype(str)
-        return [f"{t}. {s}".strip('. ') for t, s in zip(titles, summaries)]
+        return [f"{self.passage_prefix}{t}. {s}".strip('. ') for t, s in zip(titles, summaries)]
     
     def _load_or_create_index(self):
         """Load existing cosine-similarity FAISS index or create a new IndexFlatIP."""
         if os.path.exists(self.faiss_index_path):
             loaded = faiss.read_index(self.faiss_index_path)
+            meta_ok = True
+            if os.path.exists(self.meta_path):
+                with open(self.meta_path, encoding='utf-8') as f:
+                    meta = json.load(f)
+                if meta.get('model_name') and meta.get('model_name') != self.model_name:
+                    raise ValueError(
+                        f"FAISS index model mismatch: built with '{meta.get('model_name')}', "
+                        f"cannot query with '{self.model_name}'."
+                    )
+                if meta.get('dim') and loaded.d != int(meta['dim']):
+                    meta_ok = False
+
             if (
-                loaded.metric_type == faiss.METRIC_INNER_PRODUCT
+                meta_ok
+                and loaded.metric_type == faiss.METRIC_INNER_PRODUCT
                 and loaded.ntotal == len(self.papers_df)
             ):
                 self.index = loaded
@@ -77,11 +99,13 @@ class PaperRetriever:
         self.index = faiss.IndexFlatIP(d)
         self.index.add(embeddings)
         
-        # Save index
+        # Save index + model/dimension guard metadata
         index_dir = os.path.dirname(self.faiss_index_path)
         if index_dir:
             os.makedirs(index_dir, exist_ok=True)
         faiss.write_index(self.index, self.faiss_index_path)
+        with open(self.meta_path, 'w', encoding='utf-8') as f:
+            json.dump({'model_name': self.model_name, 'dim': int(d), 'ntotal': int(self.index.ntotal)}, f)
         print(f"Saved index to {self.faiss_index_path}")
     
     def search(self, query: str, k: int = 5) -> List[Dict]:
@@ -99,8 +123,13 @@ class PaperRetriever:
             return []
 
         # Encode and L2-normalize query
-        query_embedding = self.embedding_model.encode([query])
+        prefixed_query = f"{self.query_prefix}{query}"
+        query_embedding = self.embedding_model.encode([prefixed_query])
         query_embedding = self._normalize_vectors(query_embedding)
+        if query_embedding.shape[1] != self.index.d:
+            raise ValueError(
+                f"Embedding dimension mismatch: query dim {query_embedding.shape[1]} != index dim {self.index.d}."
+            )
         
         # Search FAISS IndexFlatIP (returns inner product == cosine similarity)
         scores, indices = self.index.search(query_embedding, k=min(k, len(self.papers_df)))

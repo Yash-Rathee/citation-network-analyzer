@@ -44,6 +44,18 @@ def test_intent_weighted_pagerank_and_contrasting_edges():
     assert len(contrasting) == 1
     assert contrasting[0]["source"] == 2
     assert contrasting[0]["target"] == 1
+    assert contrasting[0]["detector"] == "lexical"
+
+    # Mocked NLI pipeline test (no model download)
+    def mock_nli(text):
+        return [{"label": "CONTRADICTION", "score": 0.91}]
+
+    G2 = nx.DiGraph()
+    G2.add_edge(2, 1, weight=1.0, citation_sentence="We observe different scaling behavior.")
+    nli_contrasting = detect_contrasting_edges(G2, nli_pipeline=mock_nli)
+    assert len(nli_contrasting) == 1
+    assert nli_contrasting[0]["detector"] == "nli"
+    assert nli_contrasting[0]["nli_score"] == 0.91
 
 
 def test_hybrid_communities_bridges_and_reading_path():

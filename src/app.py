@@ -16,7 +16,9 @@ from agents.visualizer import VisualizerAgent
 from core.analytics import (
     compute_bridge_papers,
     compute_disruption_index,
+    compute_field_growth,
     detect_contrasting_edges,
+    detect_emerging_clusters,
     detect_hybrid_communities,
     generate_reading_path,
 )
@@ -141,6 +143,7 @@ with st.sidebar:
             "🧬 Paper Genealogy",
             "📊 Network Analysis",
             "📚 Reading Path & Disruption",
+            "⏳ Temporal Analysis",
             "👥 Research Communities",
             "📈 Metrics Dashboard",
         ],
@@ -447,6 +450,31 @@ elif page == "📚 Reading Path & Disruption":
             st.warning(f"**{src_title}** → *{tgt_title}*: \"{edge['citation_sentence']}\"")
     else:
         st.info("No contrasting citation edges detected in the current corpus.")
+
+
+# Page: Temporal Analysis
+elif page == "⏳ Temporal Analysis":
+    st.markdown("### Field Growth & Emerging Clusters")
+    gb = agents['graph_builder'].graph
+    recent_n = st.slider("Recent Window (years)", 1, 5, 2, key="temporal_recent_years")
+    growth = compute_field_growth(gb.papers_df)
+    if growth:
+        import plotly.express as px
+
+        gdf = pd.DataFrame(growth)
+        fig_g = px.bar(gdf, x="year", y="papers", title="Papers Published per Year")
+        fig_c = px.line(gdf, x="year", y="cumulative", markers=True, title="Cumulative Field Growth")
+        c1, c2 = st.columns(2)
+        with c1:
+            st.plotly_chart(fig_g, use_container_width=True)
+        with c2:
+            st.plotly_chart(fig_c, use_container_width=True)
+
+    comm_map, _, summaries = detect_hybrid_communities(gb.G, gb.papers_df)
+    emerging = detect_emerging_clusters(gb.papers_df, comm_map, recent_years=recent_n, summaries=summaries)
+    if emerging:
+        st.markdown("#### 🚀 Emerging Clusters (Share Growth & Burst Score)")
+        st.dataframe(pd.DataFrame(emerging), use_container_width=True, hide_index=True)
 
 
 # Page: Research Communities
